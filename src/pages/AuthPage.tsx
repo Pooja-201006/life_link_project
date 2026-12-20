@@ -4,7 +4,9 @@ import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, Shield } fr
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../hooks/useAuth';
 import {
+  FIREBASE_AUTH_SETTINGS_URL,
   getAuthErrorMessage,
+  isUnauthorizedDomainError,
   requestPasswordReset,
   signInWithEmail,
   signInWithGoogle,
@@ -26,6 +28,7 @@ export const AuthPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAuthDomainHelp, setShowAuthDomainHelp] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   if (authReady && user) {
@@ -35,17 +38,20 @@ export const AuthPage: React.FC = () => {
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
+    setShowAuthDomainHelp(false);
     setNotice(null);
   };
 
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setError(null);
+    setShowAuthDomainHelp(false);
     setNotice(null);
     try {
       await signInWithGoogle();
       navigate(redirectTo, { replace: true });
     } catch (err) {
+      setShowAuthDomainHelp(isUnauthorizedDomainError(err));
       setError(getAuthErrorMessage(err));
     } finally {
       setBusy(false);
@@ -55,6 +61,7 @@ export const AuthPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setShowAuthDomainHelp(false);
     setNotice(null);
 
     if (!email.trim()) {
@@ -90,6 +97,7 @@ export const AuthPage: React.FC = () => {
         navigate(redirectTo, { replace: true });
       }
     } catch (err) {
+      setShowAuthDomainHelp(isUnauthorizedDomainError(err));
       setError(getAuthErrorMessage(err));
     } finally {
       setBusy(false);
@@ -186,7 +194,19 @@ export const AuthPage: React.FC = () => {
                 role="alert"
               >
                 <AlertCircle className="h-5 w-5 text-[#DC2626] shrink-0 mt-0.5" />
-                <span>{error}</span>
+                <div className="space-y-1.5">
+                  <span>{error}</span>
+                  {showAuthDomainHelp && (
+                    <a
+                      href={FIREBASE_AUTH_SETTINGS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block font-semibold underline text-red-900 hover:text-red-700"
+                    >
+                      Open Firebase Authorized Domains settings
+                    </a>
+                  )}
+                </div>
               </div>
             )}
 

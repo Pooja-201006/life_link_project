@@ -10,9 +10,21 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth } from './firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+export function isUnauthorizedDomainError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    String((error as { code?: unknown }).code) === 'auth/unauthorized-domain'
+  );
+}
 
 export function getAuthErrorMessage(error: unknown): string {
   const code =
@@ -43,7 +55,7 @@ export function getAuthErrorMessage(error: unknown): string {
       return 'Email/Password sign-in is not yet enabled for this Firebase project. To enable it, open Firebase Console -> Authentication -> Sign-in method -> Email/Password -> Enable. You can also sign in right now using Google.';
     case 'auth/unauthorized-domain': {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-      return `This domain (${host}) is not authorized in Firebase Authentication. Add it under Firebase Console -> Authentication -> Settings -> Authorized domains, or re-run Firebase setup for this app.`;
+      return `This domain (${host}) is not authorized in Firebase Authentication for project ${firebaseConfig.projectId}. Add ${host} under Firebase Console -> Authentication -> Settings -> Authorized domains, then refresh this page.`;
     }
     default:
       return error instanceof Error ? error.message : 'Authentication failed. Please try again.';
