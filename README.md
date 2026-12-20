@@ -225,7 +225,8 @@ The application should be evaluated under the following conditions:
 **Project Repository:**
 [https://github.com/Pooja-201006/life_link_project](https://github.com/Pooja-201006/life_link_project)
 
-
+**Live Application**
+https://ais-pre-fimjsj7pvdyy6auwu6dumk-699525449762.asia-southeast1.run.app/rescue
 
 **2-Minute Demonstration Video:**
 [https://drive.google.com/drive/folders/1A89_dBPRjN4DqLyAM2gCUX1SavoXmlyQ?usp=sharing](https://drive.google.com/drive/folders/1A89_dBPRjN4DqLyAM2gCUX1SavoXmlyQ?usp=sharing)
