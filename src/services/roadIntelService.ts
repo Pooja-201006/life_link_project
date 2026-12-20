@@ -1,3 +1,9 @@
+import {
+  directFetchRoadRoutes,
+  directScanLiveRoadIntel,
+  directSearchPlaces,
+} from './roadIntelDirectFallback';
+
 export type PredictedSeverity = 'low' | 'medium' | 'high' | 'critical';
 
 export type PredictedHazardType =
@@ -115,27 +121,45 @@ export async function scanLiveRoadIntel(
     lng: lng.toFixed(5),
     radiusM: String(Math.min(2200, Math.max(300, Math.round(radiusM)))),
   });
-  const res = await fetch(`/api/road-intel/scan?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    cache: 'no-store',
-    signal,
-  });
-  const body = (await res.json().catch(() => null)) as RoadScanResponse | null;
-  if (!res.ok || !body) {
-    return {
-      available: false,
-      status: body?.status || 'unavailable',
-      source: body?.source || 'OpenStreetMap Overpass',
-      hazards: [],
-      message:
-        body?.message ||
-        'Live OpenStreetMap road geometry service is unavailable. Unverified roads must not be treated as safe.',
-    };
+  let shouldFallback = false;
+  let errorBody: RoadScanResponse | null = null;
+  try {
+    const res = await fetch(`/api/road-intel/scan?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal,
+    });
+    const body = (await res.json().catch(() => null)) as RoadScanResponse | null;
+    if (res.ok && body && typeof body.available === 'boolean') {
+      return {
+        ...body,
+        hazards: Array.isArray(body.hazards) ? body.hazards : [],
+      };
+    }
+    errorBody = body;
+    shouldFallback =
+      !body ||
+      res.status === 404 ||
+      res.status === 405 ||
+      body.status === 'unavailable';
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    shouldFallback = true;
   }
+
+  if (shouldFallback) {
+    return directScanLiveRoadIntel(lat, lng, radiusM, signal);
+  }
+
   return {
-    ...body,
-    hazards: Array.isArray(body.hazards) ? body.hazards : [],
+    available: false,
+    status: errorBody?.status || 'unavailable',
+    source: errorBody?.source || 'OpenStreetMap Overpass',
+    hazards: [],
+    message:
+      errorBody?.message ||
+      'Live OpenStreetMap road geometry service is unavailable. Unverified roads must not be treated as safe.',
   };
 }
 
@@ -145,24 +169,42 @@ export async function fetchLiveRoadRoutes(
   waypoints?: Array<{ lat: number; lng: number }>,
   signal?: AbortSignal
 ): Promise<RoadRoutesResponse> {
-  const res = await fetch('/api/road-intel/route', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ origin, destination, waypoints }),
-    signal,
-  });
-  const body = (await res.json().catch(() => null)) as RoadRoutesResponse | null;
-  if (!res.ok || !body) {
-    return {
-      available: false,
-      status: body?.status || 'unavailable',
-      routes: [],
-      message: body?.message || 'Live road routing service is currently unavailable.',
-    };
+  let shouldFallback = false;
+  let errorBody: RoadRoutesResponse | null = null;
+  try {
+    const res = await fetch('/api/road-intel/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ origin, destination, waypoints }),
+      signal,
+    });
+    const body = (await res.json().catch(() => null)) as RoadRoutesResponse | null;
+    if (res.ok && body && typeof body.available === 'boolean') {
+      return {
+        ...body,
+        routes: Array.isArray(body.routes) ? body.routes : [],
+      };
+    }
+    errorBody = body;
+    shouldFallback =
+      !body ||
+      res.status === 404 ||
+      res.status === 405 ||
+      body.status === 'unavailable';
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    shouldFallback = true;
   }
+
+  if (shouldFallback) {
+    return directFetchRoadRoutes(origin, destination, waypoints, signal);
+  }
+
   return {
-    ...body,
-    routes: Array.isArray(body.routes) ? body.routes : [],
+    available: false,
+    status: errorBody?.status || 'unavailable',
+    routes: [],
+    message: errorBody?.message || 'Live road routing service is currently unavailable.',
   };
 }
 
@@ -176,24 +218,38 @@ export async function searchPlaces(
     params.set('nearLat', near.lat.toFixed(4));
     params.set('nearLng', near.lng.toFixed(4));
   }
-  const res = await fetch(`/api/road-intel/geocode?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-  const body = (await res.json().catch(() => null)) as
-    | { available?: boolean; results?: GeocodeResult[]; message?: string }
-    | null;
-  if (!res.ok || !body) {
-    return {
-      available: false,
-      results: [],
-      message: body?.message || 'Place search is temporarily unavailable.',
-    };
+  let shouldFallback = false;
+  let errorBody: { available?: boolean; results?: GeocodeResult[]; message?: string } | null = null;
+  try {
+    const res = await fetch(`/api/road-intel/geocode?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    const body = (await res.json().catch(() => null)) as
+      | { available?: boolean; results?: GeocodeResult[]; message?: string }
+      | null;
+    if (res.ok && body && typeof body.available === 'boolean') {
+      return {
+        available: Boolean(body.available),
+        results: Array.isArray(body.results) ? body.results : [],
+        message: body.message,
+      };
+    }
+    errorBody = body;
+    shouldFallback = !body || res.status === 404 || res.status === 405 || res.status >= 500;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    shouldFallback = true;
   }
+
+  if (shouldFallback) {
+    return directSearchPlaces(query, near, signal);
+  }
+
   return {
-    available: Boolean(body.available),
-    results: Array.isArray(body.results) ? body.results : [],
-    message: body.message,
+    available: false,
+    results: [],
+    message: errorBody?.message || 'Place search is temporarily unavailable.',
   };
 }

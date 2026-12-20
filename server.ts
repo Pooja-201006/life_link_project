@@ -2943,6 +2943,84 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const photonUrl = new URL('https://photon.komoot.io/api/');
+    photonUrl.searchParams.set('q', q);
+    photonUrl.searchParams.set('limit', '6');
+    photonUrl.searchParams.set('lang', 'en');
+    if (hasBias) {
+      photonUrl.searchParams.set('lat', nearLatRaw.toFixed(4));
+      photonUrl.searchParams.set('lon', nearLngRaw.toFixed(4));
+    }
+    const photonCtrl = new AbortController();
+    const photonTimer = setTimeout(() => photonCtrl.abort(), 5000);
+    try {
+      const pRes = await fetch(photonUrl, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': ROAD_INTEL_USER_AGENT,
+        },
+        signal: photonCtrl.signal,
+      });
+      if (pRes.ok) {
+        const geo = (await pRes.json()) as {
+          features?: Array<{
+            properties?: Record<string, unknown>;
+            geometry?: { coordinates?: [number, number] };
+          }>;
+        };
+        const pResults = (Array.isArray(geo.features) ? geo.features : [])
+          .map((f) => {
+            const props = f.properties || {};
+            const coords = f.geometry?.coordinates;
+            if (!Array.isArray(coords) || coords.length < 2) return null;
+            const lngVal = Number(coords[0]);
+            const latVal = Number(coords[1]);
+            if (!Number.isFinite(latVal) || !Number.isFinite(lngVal)) return null;
+            const nameRaw = typeof props.name === 'string' ? props.name.trim() : '';
+            const street = typeof props.street === 'string' ? props.street.trim() : '';
+            const locality = typeof props.locality === 'string' ? props.locality.trim() : '';
+            const district = typeof props.district === 'string' ? props.district.trim() : '';
+            const city = typeof props.city === 'string' ? props.city.trim() : '';
+            const state = typeof props.state === 'string' ? props.state.trim() : '';
+            const country = typeof props.country === 'string' ? props.country.trim() : '';
+            const parts = [nameRaw, street, locality, district, city, state, country].filter(Boolean);
+            const uniqueParts = parts.filter((part, idx) => parts.indexOf(part) === idx);
+            const address = uniqueParts.join(', ').slice(0, 180);
+            if (!address) return null;
+            const cat = (
+              typeof props.osm_value === 'string'
+                ? props.osm_value
+                : typeof props.type === 'string'
+                ? props.type
+                : ''
+            ).replace(/_/g, ' ');
+            const distanceKm = hasBias
+              ? Number((haversineMeters(nearLatRaw, nearLngRaw, latVal, lngVal) / 1000).toFixed(1))
+              : null;
+            return {
+              name: (nameRaw || uniqueParts[0] || address).slice(0, 80),
+              address,
+              label: address,
+              category: cat,
+              lat: latVal,
+              lng: lngVal,
+              distanceKm,
+            };
+          })
+          .filter((r): r is NonNullable<typeof r> => r !== null);
+        if (pResults.length > 0) {
+          setBoundedCache(geocodeCache, cacheKey, pResults, GEOCODE_CACHE_TTL_MS);
+          res.status(200).json({ available: true, results: pResults, cached: false });
+          return;
+        }
+      }
+    } catch {
+      // Fall through to Nominatim fallback
+    } finally {
+      clearTimeout(photonTimer);
+    }
+
     const url = new URL(NOMINATIM_SEARCH_URL);
     url.searchParams.set('format', 'jsonv2');
     url.searchParams.set('limit', '6');
